@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>譜面の引き継ぎ - 太鼓 譜面エディター</title>
+<link rel="icon" type="image/png" href="icon-48.png">
+<style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#f4f6f9;color:#101827;font:16px/1.8 "Noto Sans JP",system-ui,sans-serif}main{max-width:480px;padding:24px;text-align:center}a{color:#177aa9}.err{color:#bd202a}</style>
+</head>
+<body><main><p id="m">譜面を引き継いでいます… / Importing your charts…</p><p id="s"></p></main>
+<script>
+// 前のアドレス（FROM）のページから、ブラウザに保存された譜面・音源・設定を受け取って保存する。
+// 受け取るのは FROM から開かれたときだけ。すでにこのサイトにある譜面・設定は上書きしない
+(function(){
+  var FROM='https://0021ohfuchi.github.io', PRE='taiko-', DBN='taiko-studio', STORE='audio', KEYPATH=null;
+  var LISTS=['taiko-studio-projects','taiko-libfolders'], OBJS=['taiko-libfolderof']; // 中身を合わせるもの（id 付きの一覧 / 辞書）
+  var $=function(i){return document.getElementById(i)}, done=false, added=0;
+  function fail(t){$('m').className='err';$('m').textContent=t;$('s').innerHTML='<a href="./">太鼓 譜面エディターを開く / Open the editor</a>';}
+  if(!window.opener){fail('このページは、前のアドレスのページから開いてください。/ Please open this page from the previous address.');return;}
+  function db(){return new Promise(function(ok,ng){var r=indexedDB.open(DBN,1);r.onupgradeneeded=function(){r.result.createObjectStore(STORE,KEYPATH?{keyPath:KEYPATH}:undefined)};r.onsuccess=function(){ok(r.result)};r.onerror=function(){ng(r.error)}})}
+  function putNew(d,key,val){return new Promise(function(ok,ng){var t=d.transaction(STORE,'readwrite'),s=t.objectStore(STORE),q=s.getKey(key);q.onsuccess=function(){if(q.result===undefined){KEYPATH?s.put(val):s.put(val,key);if(KEYPATH)added++}};t.oncomplete=function(){ok()};t.onerror=t.onabort=function(){ng(t.error)}})}
+  function parse(v,d){try{var x=JSON.parse(v);return x||d}catch(e){return d}}
+  function putLS(k,v){
+    if(k.indexOf(PRE)!==0)return;
+    var cur=localStorage.getItem(k);
+    if(cur===null){localStorage.setItem(k,v);if(k===LISTS[0])added+=parse(v,[]).length;return;}
+    if(LISTS.indexOf(k)>=0){var a=parse(cur,[]),b=parse(v,[]),ids=a.map(function(x){return x.id});b=b.filter(function(x){return ids.indexOf(x.id)<0});if(k===LISTS[0])added+=b.length;localStorage.setItem(k,JSON.stringify(a.concat(b)));}
+    else if(OBJS.indexOf(k)>=0)localStorage.setItem(k,JSON.stringify(Object.assign({},parse(v,{}),parse(cur,{}))));
+  }
+  var conn=db();
+  addEventListener('message',function(e){
+    if(e.origin!==FROM||e.source!==window.opener||!e.data||e.data.app!==PRE)return;
+    var d=e.data,back=function(o){o.app=PRE;o.n=d.n;window.opener.postMessage(o,FROM)};
+    (d.type==='ls'?Promise.resolve().then(function(){putLS(d.key,d.val)}):d.type==='idb'?conn.then(function(c){return putNew(c,d.key,d.val)}):Promise.resolve()).then(function(){
+      if(d.type==='end'){done=true;back({type:'done',added:added});$('m').textContent='引き継ぎが終わりました。/ Done.';setTimeout(function(){location.replace('./')},1200);}
+      else{$('s').textContent=(d.n+1)+' / '+d.total;back({type:'ack'});}
+    },function(err){back({type:'error',msg:String(err&&err.message||err)});fail('保存できませんでした（空き容量が足りない可能性があります）。前のアドレスの譜面は消えていません。/ Could not save. Your charts at the previous address are still there.')});
+  });
+  var tries=0,iv=setInterval(function(){if(started||done||++tries>40){clearInterval(iv);if(!started&&!done)fail('前のアドレスのページと通信できませんでした。/ Could not reach the previous page.');return;}window.opener&&window.opener.postMessage({app:PRE,type:'ready'},FROM)},250),started=false;
+  addEventListener('message',function(e){if(e.origin===FROM&&e.source===window.opener&&e.data&&e.data.app===PRE)started=true});
+})();
+</script></body></html>
